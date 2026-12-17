@@ -1,32 +1,12 @@
 import { Router } from "express";
 import { prisma } from '../../config/prismaConfig.js';
-import cloudinary from '../../config/cloudinary.js';
+import { uploadImageBuffer, uploadImageBuffers } from '../../config/objectStorage.js';
 import multer from 'multer';
 import { shopkeeperMiddleware } from "../../middlewares/shopkeeperAuth.js";
 
 const upload = multer({ storage: multer.memoryStorage() });
 
 export const inventoryRouter = Router();
-
-// Helper to upload a single image buffer to cloudinary
-async function uploadImageBuffer(buffer) {
-    return new Promise((resolve, reject) => {
-        cloudinary.uploader.upload_stream({ folder: 'buildmart' }, (err, result) => {
-            if (err) return reject(err);
-            resolve(result.secure_url);
-        }).end(buffer);
-    });
-}
-
-// Helper to upload multiple image buffers to cloudinary
-async function uploadImageBuffers(files) {
-    const urls = [];
-    for (const file of files) {
-        const url = await uploadImageBuffer(file.buffer);
-        urls.push(url);
-    }
-    return urls;
-}
 
 // Simple slugify helper
 function slugify(text) {
@@ -120,8 +100,8 @@ inventoryRouter.post('/category', shopkeeperMiddleware, upload.fields([{ name: '
         const files = req.files || {};
         let imageUrl = undefined;
         let bannerUrl = undefined;
-        if (files.image && files.image[0]) imageUrl = await uploadImageBuffer(files.image[0].buffer);
-        if (files.banner && files.banner[0]) bannerUrl = await uploadImageBuffer(files.banner[0].buffer);
+        if (files.image && files.image[0]) imageUrl = await uploadImageBuffer(files.image[0].buffer, files.image[0].mimetype);
+        if (files.banner && files.banner[0]) bannerUrl = await uploadImageBuffer(files.banner[0].buffer, files.banner[0].mimetype);
 
         const slug = await makeUniqueCategorySlug(title);
         const category = await prisma.category.create({
@@ -167,8 +147,8 @@ inventoryRouter.put('/category/:id', shopkeeperMiddleware, upload.fields([{ name
         if (sortOrder !== undefined) updateData.sortOrder = parseInt(sortOrder);
 
         const files = req.files || {};
-        if (files.image && files.image[0]) updateData.imageUrl = await uploadImageBuffer(files.image[0].buffer);
-        if (files.banner && files.banner[0]) updateData.bannerUrl = await uploadImageBuffer(files.banner[0].buffer);
+        if (files.image && files.image[0]) updateData.imageUrl = await uploadImageBuffer(files.image[0].buffer, files.image[0].mimetype);
+        if (files.banner && files.banner[0]) updateData.bannerUrl = await uploadImageBuffer(files.banner[0].buffer, files.banner[0].mimetype);
 
         if (title && updateData.slug === undefined) updateData.slug = await makeUniqueCategorySlug(title);
 
@@ -220,8 +200,8 @@ inventoryRouter.post('/category/:parentId/subcategory', shopkeeperMiddleware, up
         const files = req.files || {};
         let imageUrl = undefined;
         let bannerUrl = undefined;
-        if (files.image && files.image[0]) imageUrl = await uploadImageBuffer(files.image[0].buffer);
-        if (files.banner && files.banner[0]) bannerUrl = await uploadImageBuffer(files.banner[0].buffer);
+        if (files.image && files.image[0]) imageUrl = await uploadImageBuffer(files.image[0].buffer, files.image[0].mimetype);
+        if (files.banner && files.banner[0]) bannerUrl = await uploadImageBuffer(files.banner[0].buffer, files.banner[0].mimetype);
         const slug = await makeUniqueCategorySlug(title);
         const category = await prisma.category.create({
             data: {
@@ -287,7 +267,7 @@ inventoryRouter.post('/item', shopkeeperMiddleware, upload.any(), async (req, re
 
         let featuredImageUrl = payload.featuredImage || undefined;
         if (featuredImageFiles.length > 0) {
-            featuredImageUrl = await uploadImageBuffer(featuredImageFiles[0].buffer);
+            featuredImageUrl = await uploadImageBuffer(featuredImageFiles[0].buffer, featuredImageFiles[0].mimetype);
         }
 
         const mainImageFiles =
@@ -388,7 +368,7 @@ inventoryRouter.post('/item', shopkeeperMiddleware, upload.any(), async (req, re
             const match = file.fieldname.match(/^sectionImages?_(\d+)$/);
             if (!match) continue;
             const secIndex = match[1];
-            uploadedSectionImages[secIndex] = await uploadImageBuffer(file.buffer);
+            uploadedSectionImages[secIndex] = await uploadImageBuffer(file.buffer, file.mimetype);
         }
 
         // Validate category ownership if provided
@@ -568,7 +548,7 @@ inventoryRouter.post('/shop-image', shopkeeperMiddleware, upload.single('image')
         const shopkeeper = await prisma.shopkeeper.findUnique({ where: { id: shopkeeperid } });
         if (!shopkeeper) return res.status(404).json({ success: false, message: "Shopkeeper not found" });
         if (!req.file) return res.status(400).json({ success: false, message: "Image file is required" });
-        const imageurl = await uploadImageBuffer(req.file.buffer);
+        const imageurl = await uploadImageBuffer(req.file.buffer, req.file.mimetype);
         const shopImage = await prisma.shopkeeperImage.create({
             data: {
                 imageurl,
@@ -607,8 +587,8 @@ inventoryRouter.post('/offer', shopkeeperMiddleware, upload.fields([{ name: 'ima
 
         let imageUrl = null;
         let bannerUrl = null;
-        if (files.image && files.image[0]) imageUrl = await uploadImageBuffer(files.image[0].buffer);
-        if (files.banner && files.banner[0]) bannerUrl = await uploadImageBuffer(files.banner[0].buffer);
+        if (files.image && files.image[0]) imageUrl = await uploadImageBuffer(files.image[0].buffer, files.image[0].mimetype);
+        if (files.banner && files.banner[0]) bannerUrl = await uploadImageBuffer(files.banner[0].buffer, files.banner[0].mimetype);
 
         const offer = await prisma.offer.create({
             data: {
@@ -679,7 +659,7 @@ inventoryRouter.put('/shop-image/:id', shopkeeperMiddleware, upload.single('imag
         if (existing.shopkeeperId !== shopkeeperid) return res.status(403).json({ success: false, message: 'Not authorized to update this image' });
         const updateData = {};
         if (description !== undefined) updateData.description = description;
-        if (req.file) updateData.imageurl = await uploadImageBuffer(req.file.buffer);
+        if (req.file) updateData.imageurl = await uploadImageBuffer(req.file.buffer, req.file.mimetype);
         const updated = await prisma.shopkeeperImage.update({ where: { id }, data: updateData });
         res.status(200).json({ success: true, updated });
     } catch (err) {
@@ -1167,7 +1147,7 @@ inventoryRouter.put(
                 file => file.fieldname === 'featuredImage' || file.fieldname === 'featured_image' || file.fieldname === 'featuredImageFile'
             );
             if (featuredImageFiles.length > 0) {
-                updateData.featuredImage = await uploadImageBuffer(featuredImageFiles[0].buffer);
+                updateData.featuredImage = await uploadImageBuffer(featuredImageFiles[0].buffer, featuredImageFiles[0].mimetype);
             }
 
             // 2. Handle array fields (THE FIX)
@@ -1560,7 +1540,7 @@ inventoryRouter.post('/item/:id/section', shopkeeperMiddleware, upload.single('i
 
         let finalImageUrl = imageUrl || null;
         if (req.file) {
-            finalImageUrl = await uploadImageBuffer(req.file.buffer);
+            finalImageUrl = await uploadImageBuffer(req.file.buffer, req.file.mimetype);
         }
 
         const section = await prisma.productSection.create({
@@ -1596,7 +1576,7 @@ inventoryRouter.put('/section/:sectionId', shopkeeperMiddleware, upload.single('
 
         let finalImageUrl = existingSection.imageUrl;
         if (req.file) {
-            finalImageUrl = await uploadImageBuffer(req.file.buffer);
+            finalImageUrl = await uploadImageBuffer(req.file.buffer, req.file.mimetype);
         } else if (imageUrl !== undefined) {
             finalImageUrl = imageUrl;
         }

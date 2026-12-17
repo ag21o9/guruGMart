@@ -273,7 +273,7 @@ enum Unit {
 model Item {
   id                  String           @id @default(uuid())
   title               String
-  images              String[]         @db.VarChar(255)
+  images              String[]
   featuredImage       String?
   unit                Unit
   isFeatured          Boolean          @default(false)
@@ -432,7 +432,7 @@ enum StockStatus {
 
 model ProductVariant {
   id            String   @id @default(cuid())
-  images        String[] @db.VarChar(255)
+  images        String[]
   productId     String
   product       Item     @relation(fields: [productId], references: [id], onDelete: Cascade)
   name          String
